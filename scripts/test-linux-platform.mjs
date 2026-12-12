@@ -124,6 +124,78 @@ await test('Hyprland clients + activewindowv2 address normalization + geometry +
   assert.equal(fg2.className, 'com.mitchellh.ghostty');
 });
 
+await test('own non-focusable overlay active over the game still counts as the game in front', async () => {
+  const { applyClientsList, handleHyprEventLine, hypr, _setOwnProcess } = linux._internals;
+  hypr.available = true;
+  hypr.bootstrapped = true;
+  let focused = false;
+  _setOwnProcess(4242, () => focused);
+  try {
+    const game = { address: '0x55d8f4c2a1b0', mapped: true, class: 'steam_app_2694490', title: 'Path of Exile 2', pid: 100, at: [0, 0], size: [2560, 1080] };
+    const main = { address: '0x55d8f4c20001', mapped: true, class: 'guia-do-exilado', title: 'Guia do Exilado', pid: 4242 };
+    const hud = { address: '0x55d8f4c20002', mapped: true, class: 'guia-do-exilado', title: 'Guia do Exilado', pid: 4242 };
+    const term = { address: '0x55d8f4c2ffff', mapped: true, class: 'com.mitchellh.ghostty', title: 'Ghostty', pid: 200 };
+    applyClientsList([game, main, hud, term]);
+
+    handleHyprEventLine('activewindowv2>>55d8f4c2a1b0');
+    assert.equal(linux.foregroundInfo().poeFocused, true);
+
+    // The pointer enters the HUD: Hyprland makes it the active window.
+    handleHyprEventLine('activewindow>>guia-do-exilado,Guia do Exilado');
+    handleHyprEventLine('activewindowv2>>55d8f4c20002');
+    const overHud = linux.foregroundInfo();
+    assert.equal(overHud.poeFocused, true);
+    assert.equal(overHud.className, 'steam_app_2694490');
+    assert.ok(linux.sameWindow(linux.foregroundHandle(), game.address), 'handle is the game, not the overlay');
+
+    // A window of ours that really has the keyboard (main window, price search) is not the game.
+    focused = true;
+    assert.equal(linux.foregroundInfo().poeFocused, false);
+    assert.equal(linux.foregroundInfo().className, 'guia-do-exilado');
+    assert.ok(linux.sameWindow(linux.foregroundHandle(), hud.address));
+    focused = false;
+
+    // An overlay mapped just now is not in the client list yet: only its class is known.
+    handleHyprEventLine('activewindowv2>>55d8f4c2a1b0');
+    handleHyprEventLine('activewindow>>guia-do-exilado,Guia do Exilado');
+    handleHyprEventLine('activewindowv2>>55d8f4c20099');
+    assert.equal(linux.foregroundInfo().poeFocused, true);
+
+    // Coming from another program, an overlay of ours does not make the game focused.
+    handleHyprEventLine('activewindowv2>>55d8f4c2ffff');
+    handleHyprEventLine('activewindowv2>>55d8f4c20002');
+    assert.equal(linux.foregroundInfo().poeFocused, false);
+
+    // The game closed while the overlay was active.
+    handleHyprEventLine('activewindowv2>>55d8f4c2a1b0');
+    handleHyprEventLine('activewindowv2>>55d8f4c20002');
+    applyClientsList([main, hud, term]);
+    assert.equal(linux.foregroundInfo().poeFocused, false);
+
+    // No active window at all.
+    applyClientsList([game, main, hud, term]);
+    handleHyprEventLine('activewindowv2>>55d8f4c2a1b0');
+    handleHyprEventLine('activewindowv2>>');
+    handleHyprEventLine('activewindowv2>>55d8f4c20002');
+    assert.equal(linux.foregroundInfo().poeFocused, false);
+  } finally {
+    _setOwnProcess(0, null);
+  }
+});
+
+await test('clipboardSequence has no counter without a live display and follows the backend when mocked', () => {
+  assert.equal(linux.clipboardSequence(), null);
+  let n = 7;
+  linux._internals._setMockBackend({ clipboardSequence: () => n });
+  try {
+    assert.equal(linux.clipboardSequence(), 7);
+    n = 8;
+    assert.equal(linux.clipboardSequence(), 8);
+  } finally {
+    linux._internals._setMockBackend(null);
+  }
+});
+
 await test('XTest key sequences and Wayland sendshortcut fallback', async () => {
   const down = new Set();
   const sent = [];

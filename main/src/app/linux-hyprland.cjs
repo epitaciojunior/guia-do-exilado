@@ -61,7 +61,51 @@ const hypr = {
   clients: [],
   clientsByAddr: new Map(),
   onChangeCallbacks: new Set(),
+  // Last active window that is not one of ours (see ownOverlayOverGame).
+  lastForeignAddr: '',
+  ownClasses: new Set(),
 };
+
+// ---------- Our own overlays ----------
+// On Windows a non-focusable overlay never becomes the foreground window. Hyprland still makes it the active
+// window when the pointer enters it (follow_mouse), so "active window is not the game" would hide the HUD under
+// the cursor, give the focus back to the game, show the HUD again, and so on.
+let ownPid = process.pid;
+let ownFocusedProbe = null;
+
+// A window of ours that really holds the keyboard (main window, price search, runes search) is known to Electron.
+function ownWindowFocused() {
+  if (ownFocusedProbe) return !!ownFocusedProbe();
+  try {
+    const { BrowserWindow } = require('electron');
+    return !!BrowserWindow?.getFocusedWindow?.();
+  } catch {
+    return false;
+  }
+}
+
+function isOwnClient(client) {
+  return !!client && Number(client.pid) === ownPid;
+}
+
+function activeIsOwn() {
+  if (!hypr.activeAddr) return false;
+  const client = hypr.clientsByAddr.get(hypr.activeAddr);
+  // A window mapped just now is not in the client list yet: only its class is known.
+  return client ? isOwnClient(client) : !!hypr.activeClass && hypr.ownClasses.has(hypr.activeClass);
+}
+
+function noteActiveWindow() {
+  if (!hypr.activeAddr) hypr.lastForeignAddr = '';
+  else if (!activeIsOwn()) hypr.lastForeignAddr = hypr.activeAddr;
+}
+
+// The game client when the active window is a non-focusable overlay of ours that took the place of the game.
+function ownOverlayOverGame() {
+  if (!activeIsOwn() || !hypr.lastForeignAddr || ownWindowFocused()) return null;
+  const game = hypr.clientsByAddr.get(hypr.lastForeignAddr);
+  return game && game.mapped !== false && matchClient(game) ? game : null;
+}
 
 function findHyprSockets() {
   if (process.env.GDE_DISABLE_LIVE_BACKEND === '1') return null;
@@ -153,6 +197,7 @@ function applyClientsList(list) {
     if (!c || typeof c !== 'object') continue;
     const key = normAddr(c.address);
     if (key) map.set(key, c);
+    if (isOwnClient(c) && c.class) hypr.ownClasses.add(String(c.class));
   }
   hypr.clientsByAddr = map;
   if (hypr.activeAddr && map.has(hypr.activeAddr)) {
@@ -162,6 +207,7 @@ function applyClientsList(list) {
     hypr.activeTitle = String(fg.title || fg.initialTitle || '');
     hypr.activeWorkspaceId = Number(fg.workspace?.id) || hypr.activeWorkspaceId;
   }
+  noteActiveWindow();
 }
 
 function applyActiveWindow(aw) {
@@ -172,6 +218,7 @@ function applyActiveWindow(aw) {
   hypr.activeClass = String(aw.class || aw.initialClass || '');
   hypr.activeTitle = String(aw.title || aw.initialTitle || '');
   if (aw.workspace?.id) hypr.activeWorkspaceId = Number(aw.workspace.id) || 0;
+  noteActiveWindow();
 }
 
 async function refreshHyprState() {
@@ -259,6 +306,7 @@ function handleHyprEventLine(line) {
       hypr.activeRawAddr = next;
       void refreshHyprState();
     }
+    noteActiveWindow();
     if (changed) emitForegroundChange();
   } else if (ev === 'activewindow') {
     const comma = data.indexOf(',');
@@ -685,7 +733,12 @@ function foregroundInfo() {
   if (!bootstrapHyprOnce()) {
     return { available: false, poeFocused: false, title: '', className: '' };
   }
-  const client = hypr.activeAddr ? hypr.clientsByAddr.get(hypr.activeAddr) : null;
+  return currentForeground();
+}
+
+function currentForeground() {
+  // An overlay of ours over the game: the game is still the window the player is using.
+  const client = ownOverlayOverGame() || (hypr.activeAddr ? hypr.clientsByAddr.get(hypr.activeAddr) : null);
   const className = client ? String(client.class || client.initialClass || '') : hypr.activeClass;
   const title = client ? String(client.title || client.initialTitle || '') : hypr.activeTitle;
   const via = client ? matchClient(client) : matchGame(className, title);
@@ -735,6 +788,9 @@ function gameClientRect() {
 function foregroundHandle() {
   if (mockBackend?.foregroundHandle) return mockBackend.foregroundHandle();
   if (!bootstrapHyprOnce() || !hypr.activeAddr) return null;
+  // Never an overlay of ours in place of the game: this handle is what gets the focus back later.
+  const game = ownOverlayOverGame();
+  if (game) return { addr: normAddr(game.address), raw: String(game.address) };
   return { addr: hypr.activeAddr, raw: hypr.activeRawAddr || hypr.activeAddr };
 }
 
@@ -916,8 +972,71 @@ function sendCtrlTap(vk) {
   return true;
 }
 
+// ---------- Clipboard change counter (XFixes) ----------
+// Stands in for GetClipboardSequenceNumber: without it a copy only counts when its text differs from the last
+// one, so asking again for the same item does nothing. Counts owner changes only; never reads the clipboard.
+const XFIXES_SELECTION_NOTIFY = 0;
+const XFIXES_SET_OWNER_MASK = 1;
+const XEVENT_BYTES = 192;
+let clipSeq = null;
+let clipSeqLastTryAt = 0;
+
+function loadClipSeq(selection = 'CLIPBOARD') {
+  if (clipSeq) return clipSeq;
+  if (process.env.GDE_DISABLE_LIVE_BACKEND === '1' || !process.env.DISPLAY) return null;
+  const now = Date.now();
+  if (now - clipSeqLastTryAt < 3000) return null;
+  clipSeqLastTryAt = now;
+  // The error handler must be in place before any request of ours.
+  if (!loadX11()) return null;
+  try {
+    const koffi = require('koffi');
+    const x11 = koffi.load('libX11.so.6');
+    const xfixes = koffi.load('libXfixes.so.3');
+    // Its own connection: draining its events never touches the key/pointer one.
+    const dpy = x11.func('void* XOpenDisplay(const char* name)')(null);
+    if (!dpy) return null;
+    const base = [0];
+    const err = [0];
+    if (!xfixes.func('int XFixesQueryExtension(void* dpy, _Out_ int* event_base, _Out_ int* error_base)')(dpy, base, err)) {
+      x11.func('int XCloseDisplay(void* dpy)')(dpy);
+      return null;
+    }
+    const atom = x11.func('uintptr_t XInternAtom(void* dpy, const char* name, int only_if_exists)')(dpy, selection, 0);
+    const root = x11.func('uintptr_t XDefaultRootWindow(void* dpy)')(dpy);
+    xfixes.func('void XFixesSelectSelectionInput(void* dpy, uintptr_t win, uintptr_t selection, unsigned long mask)')(dpy, root, atom, XFIXES_SET_OWNER_MASK);
+    const XPending = x11.func('int XPending(void* dpy)');
+    XPending(dpy);
+    clipSeq = {
+      dpy,
+      seq: 1,
+      notifyType: base[0] + XFIXES_SELECTION_NOTIFY,
+      XPending,
+      XNextEvent: x11.func('int XNextEvent(void* dpy, void* event)'),
+      event: Buffer.alloc(XEVENT_BYTES),
+    };
+    return clipSeq;
+  } catch (err) {
+    console.warn('[linux-hyprland] XFixes indisponível:', err.message);
+    return null;
+  }
+}
+
+// null = no counter (callers then compare the text, as before).
 function clipboardSequence() {
-  return null;
+  if (mockBackend?.clipboardSequence) return mockBackend.clipboardSequence();
+  const c = loadClipSeq();
+  if (!c) return null;
+  try {
+    // Bounded: a flood of events must not hold the main process.
+    for (let i = 0; i < 256 && c.XPending(c.dpy) > 0; i++) {
+      c.XNextEvent(c.dpy, c.event);
+      if (c.event.readInt32LE(0) === c.notifyType) c.seq++;
+    }
+  } catch {
+    return null;
+  }
+  return c.seq;
 }
 
 function copyDeadline(pending, accelerator, now = Date.now()) {
@@ -966,6 +1085,12 @@ module.exports = {
     applyClientsList,
     applyActiveWindow,
     handleHyprEventLine,
+    currentForeground,
+    loadClipSeq,
+    _setOwnProcess(pid, focusedProbe) {
+      ownPid = pid || process.pid;
+      ownFocusedProbe = focusedProbe || null;
+    },
     vkToKeysyms,
     vkToHyprKeyName,
     resolveProcGameFolder,
