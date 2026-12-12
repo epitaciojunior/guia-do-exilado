@@ -19,6 +19,7 @@ const obsMirror = require('./server/obs-mirror.cjs');
 const clipboardWatch = require('./shortcuts/clipboard-watch.cjs');
 const gameFocus = require('./shortcuts/game-focus.cjs');
 const hotkeys = require('./shortcuts/hotkeys.cjs');
+const linuxHotkeySocket = require('./shortcuts/linux-hotkey-socket.cjs');
 const pobIpc = require('./pob/pob-ipc.cjs');
 const lootfilterIpc = require('./lootfilter/lootfilter-ipc.cjs');
 const tradeIpc = require('./trade/trade-ipc.cjs');
@@ -90,6 +91,13 @@ try {
 
 // One process fewer (~55 MB).
 app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
+
+// Linux / Wayland (Omarchy Hyprland): XWayland enables window setBounds(x,y), cursor screen coords,
+// transparent click-through regions (setIgnoreMouseEvents) and X11 globalShortcut over Proton games.
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform', process.env.GDE_OZONE_PLATFORM || 'x11');
+  app.commandLine.appendSwitch('enable-transparent-visuals');
+}
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'gde', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
@@ -194,6 +202,7 @@ app.whenReady().then(() => {
   shared.trade = new TradeClient(dlog);
   if (shared.config?.price?.enabled !== false) setTimeout(() => shared.trade.warmUp(shared.config?.price?.league || '', shared.config?.ui?.gameNames === 'pt').catch((err) => dlog('preço: aquecimento falhou', { msg: err.message })), 4000);
   hotkeys.registerHotkeys();
+  linuxHotkeySocket.startHotkeySocket();
 
   shared.updater = new Updater((st) => overlays.send(shared.mainWin, 'update:status', st), dlog);
   const autoCheck = () => {
@@ -216,6 +225,7 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  linuxHotkeySocket.stopHotkeySocket();
   globalShortcut.unregisterAll();
   if (envTimer) clearInterval(envTimer);
   if (focusTimer) clearInterval(focusTimer);

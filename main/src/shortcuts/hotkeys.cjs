@@ -38,18 +38,31 @@ const pressGuard = createPressGuard({ isKeyDown, vkOf, repeatDelayMs: keyRepeatD
 
 // Keys the app sends to the game, and the game's own copy keys: as a hotkey they would trigger on every copy or paste.
 const SENT_KEYS = new Set(['ctrl+alt+c', 'ctrl+c', 'ctrl+v', 'ctrl+f', 'ctrl+a']);
+const activeHandlers = new Map();
+
+function normAccelKey(accel) {
+  const parts = String(accel || '')
+    .split('+')
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  if (!parts.length) return '';
+  const mods = parts.slice(0, -1).map((m) => (m === 'control' ? 'ctrl' : m)).sort();
+  return [...mods, parts[parts.length - 1]].join('+');
+}
 
 function tryRegister(accel, fn) {
   if (SENT_KEYS.has(String(accel).toLowerCase().replace(/\s+/g, ''))) {
     dlog('atalho ignorado (tecla que o app manda ao jogo)', { key: accel });
     return false;
   }
+  const onKey = () => {
+    shared.lastHotkeyAt = Date.now();
+    fn();
+  };
+  const key = normAccelKey(accel);
+  if (key && !activeHandlers.has(key)) activeHandlers.set(key, onKey);
   try {
     // register() returns false (no error) when another program already uses the combination.
-    const onKey = () => {
-      shared.lastHotkeyAt = Date.now();
-      fn();
-    };
     if (globalShortcut.register(accel, onKey)) return true;
     dlog('atalho NÃO registrado (outro programa usa a tecla?)', { key: accel });
   } catch (err) {
@@ -57,6 +70,25 @@ function tryRegister(accel, fn) {
   }
   shared.hotkeyConflicts.add(accel);
   return false;
+}
+
+function triggerHotkey(accelOrAction) {
+  if (!shared.hotkeysActive) return false;
+  const raw = String(accelOrAction || '').trim();
+  if (!raw) return false;
+  const hk = shared.config?.hotkeys || {};
+  const mapped =
+    raw === 'openGuide'
+      ? OPEN_GUIDE_KEY
+      : raw === 'escape'
+        ? 'Escape'
+        : typeof hk[raw] === 'string' && hk[raw]
+          ? hk[raw]
+          : raw;
+  const fn = activeHandlers.get(normAccelKey(mapped));
+  if (!fn) return false;
+  fn();
+  return true;
 }
 
 function registerHotkeys() {
@@ -80,6 +112,7 @@ function registerHotkeys() {
   if (!followWindow.isFollowPinned() || shared.config?.follow?.enabled === false) followWindow.closeFollow();
 
   globalShortcut.unregisterAll();
+  activeHandlers.clear();
   pressGuard.reset();
   if (!shared.hotkeysActive) return;
   shared.hotkeyConflicts = new Set(); // only rebuilt on a real registration: the warning stays visible when the player opens the Guide
@@ -161,4 +194,4 @@ function registerHotkeys() {
   }
 }
 
-Object.assign(exports, { registerHotkeys });
+Object.assign(exports, { registerHotkeys, triggerHotkey });

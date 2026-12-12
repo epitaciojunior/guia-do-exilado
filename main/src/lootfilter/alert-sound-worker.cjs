@@ -18,7 +18,8 @@ const VERSIONS = [0x00020311, 0x00020300, 0x00020200, 0x00020400];
 
 function api(dir) {
   const koffi = require('koffi');
-  const lib = koffi.load(path.join(dir, 'fmod.dll'));
+  const libName = process.platform === 'win32' ? 'fmod.dll' : 'libfmod.so';
+  const lib = koffi.load(path.join(dir, libName));
   const f = (s) => lib.func(s);
   return {
     koffi,

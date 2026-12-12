@@ -1,6 +1,7 @@
 'use strict';
 // Online filters are extensionless files in `OnlineFilters` starting with a `#name:` header. Read only.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
@@ -31,8 +32,36 @@ function readHeader(text) {
   return header;
 }
 
+function linuxProtonDocumentRoots(env = process.env) {
+  const home = env.HOME || os.homedir();
+  if (!home) return [];
+  const steamCandidates = [
+    path.join(home, '.local', 'share', 'Steam'),
+    path.join(home, '.steam', 'steam'),
+    path.join(home, '.steam', 'root'),
+    path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam'),
+  ];
+  const libs = new Set();
+  for (const root of steamCandidates) {
+    try {
+      if (fs.statSync(path.join(root, 'steamapps')).isDirectory()) libs.add(root);
+      const vdf = fs.readFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8');
+      for (const m of vdf.matchAll(/"path"\s+"([^"]+)"/g)) libs.add(m[1].replace(/\\\\/g, '\\'));
+    } catch {
+      /* ignore missing Steam root */
+    }
+  }
+  const docs = [];
+  for (const lib of libs) {
+    docs.push(path.join(lib, 'steamapps', 'compatdata', '2694490', 'pfx', 'drive_c', 'users', 'steamuser', 'Documents'));
+  }
+  docs.push(path.join(home, '.wine', 'drive_c', 'users', path.basename(home), 'Documents'));
+  return docs;
+}
+
 function gameDirCandidates(documentsDir, env = process.env) {
   const roots = [documentsDir];
+  if (process.platform === 'linux') roots.push(...linuxProtonDocumentRoots(env));
   for (const base of [env.OneDrive, env.OneDriveConsumer, env.OneDriveCommercial]) {
     if (base) roots.push(path.join(base, 'Documents'), path.join(base, 'Documentos'));
   }

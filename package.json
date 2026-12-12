@@ -63,6 +63,7 @@
     "test:compare-text": "node --no-warnings scripts/test-compare-text.mjs",
     "test:follow-payloads": "node --no-warnings scripts/test-follow-payloads.mjs",
     "test:div-rate": "node --no-warnings scripts/test-div-rate.mjs",
+    "test:linux": "node --no-warnings scripts/test-linux-platform.mjs",
     "runes:data": "node dataParser/import-poe2db-runeshape.mjs",
     "regex:data": "node dataParser/import-poe2db-regex.mjs",
     "craft:data": "node dataParser/import-poe2db-craft.mjs",
@@ -80,6 +81,8 @@
     "dev": "npm run content && concurrently -k -n ng,electron \"ng serve --port 4300\" \"wait-on http-get://localhost:4300 && node scripts/dev-electron.mjs\"",
     "dist": "npm run build && electron-builder --win",
     "dist:dir": "npm run build && electron-builder --win --dir",
+    "dist:linux": "npm run build && electron-builder --linux dir",
+    "dist:appimage": "npm run build && electron-builder --linux AppImage",
     "dist:teste": "npm run build && electron-builder --win portable --config.directories.output=release-teste",
     "icon": "electron scripts/make-icon.cjs"
   },
@@ -113,6 +116,7 @@
     "wait-on": "^9.5.1"
   },
   "allowScripts": {
+    "electron@45.5.0": true,
     "esbuild@0.28.2": true,
     "koffi@3.3.8": true,
     "electron-winstaller@5.4.0": true,
@@ -175,6 +179,24 @@
     },
     "portable": {
       "artifactName": "${productName}-${version}-portatil.${ext}"
+    },
+    "linux": {
+      "category": "Game",
+      "executableName": "guia-do-exilado",
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
     "compression": "maximum",
     "electronLanguages": [

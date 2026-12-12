@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Guia do Exilado
+Comment=Overlay, Campanha, Regex e Price Check para Path of Exile 2 (Omarchy/Hyprland)
+Exec=/home/eeaj/Work/guia-do-exilado/linux/guia-do-exilado.sh
+Icon=/home/eeaj/Work/guia-do-exilado/renderer/public/favicon.png
+Terminal=false
+Categories=Game;Utility;
+StartupWMClass=guia-do-exilado

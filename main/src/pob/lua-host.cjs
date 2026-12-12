@@ -86,16 +86,15 @@ class LuaHost {
       } catch {
         /* ignore if unavailable */
       }
-    }
-
-    // Preload dependent DLLs from runtimePath so LuaJIT package.loadlib resolves them.
-    for (const dep of ['zlib1.dll', 'libcurl.dll', 'lcurl.dll']) {
-      const depPath = path.join(this.config.runtimePath, dep);
-      if (fs.existsSync(depPath)) {
-        try {
-          this._loadedLibs.push(koffi.load(depPath));
-        } catch {
-          /* best effort */
+      // Preload dependent DLLs from runtimePath so LuaJIT package.loadlib resolves them.
+      for (const dep of ['zlib1.dll', 'libcurl.dll', 'lcurl.dll']) {
+        const depPath = path.join(this.config.runtimePath, dep);
+        if (fs.existsSync(depPath)) {
+          try {
+            this._loadedLibs.push(koffi.load(depPath));
+          } catch {
+            /* best effort */
+          }
         }
       }
     }
@@ -296,13 +295,14 @@ class LuaHost {
     const simplegraphicDef = toPosix(path.join(luaDir, 'pob_simplegraphic.def.lua'));
     const workerInit = toPosix(path.join(luaDir, 'worker_init.lua'));
 
+    const cpathExt = process.platform === 'win32' ? 'dll' : 'so';
     const prelude = [
       `POE2VALUE_BRIDGE = "${luaQuote(bridge)}"`,
       `POE2VALUE_HEADLESS_WRAPPER = "${luaQuote(headlessWrapper)}"`,
       `POE2VALUE_SIMPLEGRAPHIC_DEF = "${luaQuote(simplegraphicDef)}"`,
       `POE2VALUE_POB_PROGRAM = "${luaQuote(src)}"`,
       `package.path = table.concat({ "${luaQuote(src)}/?.lua", "${luaQuote(src)}/?/init.lua", "${luaQuote(luaModules)}/?.lua", "${luaQuote(luaModules)}/?/init.lua", package.path }, ";")`,
-      `package.cpath = table.concat({ "${luaQuote(runtime)}/?.dll", package.cpath }, ";")`,
+      `package.cpath = table.concat({ "${luaQuote(runtime)}/?.${cpathExt}", package.cpath }, ";")`,
       `arg = { [0] = "${luaQuote(workerInit)}" }`,
       `io.stdout:setvbuf("no")`,
       `io.stdout = io.stderr`,

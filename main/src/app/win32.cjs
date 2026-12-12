@@ -2,12 +2,26 @@
 // Reads only class/title of the foreground window (exe name as a last resort); no memory reads or injection.
 // Keys are sent only from ONE player action and only with PoE2 focused.
 
+const _koffiCached = (() => {
+  try {
+    return require.cache[require.resolve('koffi')];
+  } catch {
+    return null;
+  }
+})();
+const _koffiMocked = !!(_koffiCached && typeof _koffiCached.exports?.version !== 'string');
+
+if (process.platform === 'linux' && !_koffiMocked && !process.env.GDE_TEST_WIN32) {
+  module.exports = require('./linux-hyprland.cjs');
+  return;
+}
+
 let api = null;
 
 function load() {
   if (api !== null) return api;
   api = false;
-  if (process.platform !== 'win32') return api;
+  if (process.platform !== 'win32' && !_koffiMocked) return api;
   try {
     const koffi = require('koffi');
     const user32 = koffi.load('user32.dll');

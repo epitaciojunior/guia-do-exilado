@@ -161,6 +161,10 @@ class Updater {
       this.set({ state: 'error', error: tr('Atualização automática só funciona no EXE.', 'Automatic update only works in the packaged app.') });
       return;
     }
+    if (process.platform !== 'win32') {
+      this.set({ state: 'error', error: tr('No Linux, atualize pelo git ou pacote do fork.', 'On Linux, update through git or your fork package.') });
+      return;
+    }
     // Locked before the check (which has its own busy flag): two quick clicks never download twice.
     this.installing = true;
     let spawned = false;

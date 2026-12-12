@@ -1,6 +1,7 @@
 'use strict';
 /** Local PoB2 discovery and path validation; build import is in pob-import.cjs. */
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
@@ -186,6 +187,24 @@ function detectPobIdentity(pobPath) {
   };
 }
 
+const LINUX_LUAJIT_CANDIDATES = [
+  '/usr/lib/libluajit-5.1.so',
+  '/usr/lib/libluajit-5.1.so.2',
+  '/usr/lib64/libluajit-5.1.so',
+  '/usr/lib64/libluajit-5.1.so.2',
+  '/usr/lib/x86_64-linux-gnu/libluajit-5.1.so.2',
+  '/usr/local/lib/libluajit-5.1.so',
+];
+
+function findLinuxLuaJitSo() {
+  const custom = String(process.env.GDE_LUAJIT_LIB || '').trim();
+  if (custom && isFile(custom)) return custom;
+  for (const p of LINUX_LUAJIT_CANDIDATES) {
+    if (isFile(p)) return p;
+  }
+  return '';
+}
+
 function resolvePobLayout(rawPath) {
   const pobPath = path.resolve(String(rawPath || '').trim());
   const ident = detectPobIdentity(pobPath);
@@ -194,12 +213,16 @@ function resolvePobLayout(rawPath) {
   const primaryRuntime = ident.layout === 'source' ? path.join(pobPath, 'runtime') : pobPath;
   const altRuntime = ident.layout === 'source' ? pobPath : path.join(pobPath, 'runtime');
   let runtimePath = primaryRuntime;
-  if (!isFile(path.join(primaryRuntime, 'lua51.dll')) && isFile(path.join(altRuntime, 'lua51.dll'))) {
+  if (process.platform === 'linux') {
+    if (!isFile(path.join(primaryRuntime, 'lua', 'xml.lua')) && isFile(path.join(altRuntime, 'lua', 'xml.lua'))) {
+      runtimePath = altRuntime;
+    }
+  } else if (!isFile(path.join(primaryRuntime, 'lua51.dll')) && isFile(path.join(altRuntime, 'lua51.dll'))) {
     runtimePath = altRuntime;
   }
 
   const luaModulesPath = path.join(runtimePath, 'lua');
-  const luaDll = path.join(runtimePath, 'lua51.dll');
+  const luaDll = process.platform === 'linux' ? findLinuxLuaJitSo() : path.join(runtimePath, 'lua51.dll');
   return {
     pobPath,
     layout: ident.layout,
@@ -219,13 +242,14 @@ function validatePobPath(rawPath) {
 
   const resolved = resolvePobLayout(clean);
   const luaDir = resolveLuaDir();
+  const luaLibLabel = process.platform === 'linux' ? 'libluajit-5.1.so' : 'lua51.dll';
   const required = [
     ['pob_root', resolved.pobPath, isDir],
     ['Launch.lua', path.join(resolved.programPath, 'Launch.lua'), isFile],
     ['Modules/Main.lua', path.join(resolved.programPath, 'Modules', 'Main.lua'), isFile],
     ['Modules/Build.lua', path.join(resolved.programPath, 'Modules', 'Build.lua'), isFile],
     ['Data/ModItem.lua', path.join(resolved.programPath, 'Data', 'ModItem.lua'), isFile],
-    ['lua51.dll', resolved.luaDll, isFile],
+    [luaLibLabel, resolved.luaDll, (p) => Boolean(p) && isFile(p)],
     ['lua/xml.lua', path.join(resolved.luaModulesPath, 'xml.lua'), isFile],
   ];
   for (const name of LUA_FILES) {
@@ -483,6 +507,27 @@ function standardLocations(env = process.env) {
       candidates.push(path.join(root, dirName));
     }
   }
+
+  if (process.platform === 'linux') {
+    const home = String(env.HOME || os.homedir() || '').trim();
+    if (home) {
+      const linuxRoots = [
+        path.join(home, 'Games'),
+        path.join(home, 'Jogos'),
+        path.join(home, '.local', 'share'),
+        home,
+        path.join(home, 'Documents'),
+        path.join(home, 'Downloads'),
+        path.join(home, '.wine', 'drive_c', 'ProgramData'),
+        path.join(home, '.wine', 'drive_c', 'users', path.basename(home), 'AppData', 'Roaming'),
+      ];
+      for (const root of linuxRoots) {
+        for (const dirName of [...POB_DIR_NAMES, 'pob2', 'path-of-building-poe2']) {
+          candidates.push(path.join(root, dirName));
+        }
+      }
+    }
+  }
   return candidates;
 }
 
@@ -497,6 +542,19 @@ function shallowScanLocations(env = process.env, deadlineMs = Date.now() + DISCO
   const profile = String(env.USERPROFILE || '').trim();
   if (profile) {
     roots.push(path.join(profile, 'Documents'), path.join(profile, 'Downloads'), path.join(profile, 'Desktop'));
+  }
+  if (process.platform === 'linux') {
+    const home = String(env.HOME || os.homedir() || '').trim();
+    if (home) {
+      roots.push(
+        path.join(home, 'Games'),
+        path.join(home, 'Jogos'),
+        path.join(home, '.local', 'share'),
+        path.join(home, 'Documents'),
+        path.join(home, 'Downloads'),
+        home,
+      );
+    }
   }
   for (const v of ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial']) {
     const base = String(env[v] || '').trim();
@@ -663,6 +721,7 @@ function detectCommonPobInstallation(savedPath = '') {
 
 module.exports = {
   resolveLuaDir,
+  findLinuxLuaJitSo,
   detectPobIdentity,
   validatePobPath,
   discoverPobInstallations,

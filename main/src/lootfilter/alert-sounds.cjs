@@ -20,8 +20,9 @@ const wavCache = new Map();
 // Two quick clicks on the same sound share one decode.
 const decoding = new Map();
 
+const FMOD_LIB = process.platform === 'win32' ? 'fmod.dll' : 'libfmod.so';
 const fileExists = (p) => fs.promises.access(p).then(() => true, () => false);
-const hasSounds = async (dir) => (await fileExists(path.join(dir, 'fmod.dll'))) && fileExists(path.join(dir, BANK));
+const hasSounds = async (dir) => (await fileExists(path.join(dir, FMOD_LIB))) && fileExists(path.join(dir, BANK));
 
 // The install of the log the player picked comes first (`<install>/logs/Client.txt`); then the usual install places.
 async function installDir() {

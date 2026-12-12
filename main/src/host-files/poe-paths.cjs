@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const LOG_NAMES = ['LatestClient.txt', 'Client.txt', 'KakaoClient.txt'];
@@ -67,6 +68,42 @@ function folderList(libs, driveList) {
   return [...new Set(folders)];
 }
 
+async function linuxSteamLibraries(home = os.homedir()) {
+  const candidates = [
+    path.join(home, '.local', 'share', 'Steam'),
+    path.join(home, '.steam', 'steam'),
+    path.join(home, '.steam', 'root'),
+    path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam'),
+    path.join(home, 'Steam'),
+    path.join(home, 'Games', 'Steam'),
+  ];
+  const found = await Promise.all(
+    candidates.map(async (root) => {
+      const roots = [];
+      if (await exists(path.join(root, 'steamapps'))) roots.push(root);
+      const text = await withTimeout(fs.promises.readFile(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8'), null);
+      if (text) for (const m of text.matchAll(/"path"\s+"([^"]+)"/g)) roots.push(m[1].replace(/\\\\/g, '\\'));
+      return roots;
+    }),
+  );
+  const real = await Promise.all(
+    [...new Set(found.flat())].map((p) => withTimeout(fs.promises.realpath(p), p)),
+  );
+  return [...new Set(real)];
+}
+
+async function linuxGameFolders(home = os.homedir()) {
+  const libs = await linuxSteamLibraries(home);
+  const folders = [
+    ...libs.map((lib) => path.join(lib, 'steamapps', 'common', 'Path of Exile 2')),
+    path.join(home, 'Games', 'Path of Exile 2'),
+    path.join(home, 'Jogos', 'Path of Exile 2'),
+    path.join(home, 'Games', 'path-of-exile-2', 'drive_c', 'Program Files (x86)', 'Grinding Gear Games', 'Path of Exile 2'),
+    path.join(home, '.wine', 'drive_c', 'Program Files (x86)', 'Grinding Gear Games', 'Path of Exile 2'),
+  ];
+  return [...new Set(folders)];
+}
+
 let foldersCache = { at: 0, list: [] };
 let foldersScan = null;
 
@@ -76,8 +113,13 @@ function gameFolders() {
   if (fresh) return Promise.resolve(foldersCache.list);
   foldersScan ??= (async () => {
     sawTimeout = false;
-    const driveList = await drives();
-    const list = folderList(await steamLibraries(driveList), driveList);
+    const list =
+      process.platform === 'linux'
+        ? await linuxGameFolders()
+        : await (async () => {
+            const driveList = await drives();
+            return folderList(await steamLibraries(driveList), driveList);
+          })();
     const ttl = sawTimeout ? RETRY_AFTER_TIMEOUT_MS : FOLDERS_TTL_MS;
     foldersCache = { at: Date.now() - (FOLDERS_TTL_MS - ttl), list };
     return foldersCache.list;
@@ -123,4 +165,4 @@ async function findClientLogs(folders) {
   return rankClientLogs(found);
 }
 
-module.exports = { findClientLogs, rankClientLogs, gameFolders };
+module.exports = { findClientLogs, rankClientLogs, gameFolders, linuxSteamLibraries, linuxGameFolders };
