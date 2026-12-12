@@ -1,5 +1,5 @@
 #!/bin/sh
-# Launcher do Guia do Exilado para Omarchy / Hyprland
+# Launcher do Guia do Exilado para Omarchy / Hyprland (XWayland + NVIDIA/Mesa)
 set -eu
 
 REPO_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -15,4 +15,14 @@ if [ ! -f "$REPO_DIR/dist/guia-do-exilado/browser/index.html" ]; then
   exit 1
 fi
 
-exec "$ELECTRON_BIN" "$REPO_DIR" "$@"
+# Omarchy define ELECTRON_OZONE_PLATFORM_HINT=wayland e OZONE_PLATFORM=wayland na sessão,
+# que o EarlyInit do Electron lê antes do JS rodar (conflitando com XWayland dos overlays).
+if [ "${GDE_OZONE_PLATFORM:-x11}" = "x11" ]; then
+  unset ELECTRON_OZONE_PLATFORM_HINT
+  unset OZONE_PLATFORM
+  export XDG_SESSION_TYPE=x11
+  export GDK_BACKEND=x11
+  exec "$ELECTRON_BIN" --ozone-platform=x11 --enable-transparent-visuals --disable-gpu-sandbox "$REPO_DIR" "$@"
+fi
+
+exec "$ELECTRON_BIN" --ozone-platform="${GDE_OZONE_PLATFORM}" "$REPO_DIR" "$@"

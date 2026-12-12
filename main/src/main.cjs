@@ -97,6 +97,9 @@ app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform', process.env.GDE_OZONE_PLATFORM || 'x11');
   app.commandLine.appendSwitch('enable-transparent-visuals');
+  // Mesa 25+/26+ on Arch/Omarchy loads /usr/lib/gbm/dri_gbm.so, which Chromium's GPU broker blocks with EACCES,
+  // crashing the GPU process (exit 139) and falling back to non-transparent X11 software rendering.
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
 }
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'gde', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -192,6 +195,17 @@ app.whenReady().then(() => {
   dlog('inicio', { version: app.getVersion(), focus: foregroundInfo().available });
 
   logSession.createWatcher();
+
+  if (process.platform === 'linux') {
+    app.on('browser-window-created', (_e, win) => {
+      setImmediate(() => {
+        if (!win || win.isDestroyed() || win === shared.mainWin) return;
+        if (win.isAlwaysOnTop()) {
+          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        }
+      });
+    });
+  }
 
   registerIpc();
   overlays.registerOverlayProtocol();
