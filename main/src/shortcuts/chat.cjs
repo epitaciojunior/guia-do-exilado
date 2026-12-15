@@ -1,6 +1,6 @@
 'use strict';
 const { foregroundInfo, sendChatPaste, clipboardSequence } = require('../app/win32.cjs');
-const { clipboard } = require('electron');
+const { clipboard, ClipboardItem } = require('electron');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const clipboardWatch = require('./clipboard-watch.cjs');
@@ -20,8 +20,25 @@ async function saveClipboard() {
   const text = await clipboardWatch.readClipboardText();
   if (text) return { text, items: null };
   try {
-    const items = typeof clipboard.read === 'function' ? await clipboard.read() : null;
-    return { text: '', items: Array.isArray(items) && items.length ? items : null };
+    const rawItems = typeof clipboard.read === 'function' ? await clipboard.read() : null;
+    if (!Array.isArray(rawItems) || !rawItems.length || typeof ClipboardItem !== 'function') {
+      return { text: '', items: null };
+    }
+    // Electron requires a freshly constructed ClipboardItem for clipboard.write(),
+    // and payloads must be read before the chat macro overwrites the OS clipboard.
+    const items = [];
+    for (const item of rawItems) {
+      const record = {};
+      for (const type of item.types || []) {
+        try {
+          record[type] = await item.getType(type);
+        } catch {
+          /* skip unreadable MIME type */
+        }
+      }
+      if (Object.keys(record).length) items.push(new ClipboardItem(record));
+    }
+    return { text: '', items: items.length ? items : null };
   } catch (err) {
     dlog('chat: clipboard not saved', { msg: err.message });
     return { text: '', items: null };

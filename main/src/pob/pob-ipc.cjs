@@ -219,10 +219,18 @@ function registerPob2Ipc() {
   ipcMain.handle('pob2:gems', () => pob2Reply(pob2Data.gemsInfo(shared.config?.pob?.pobPath)));
 }
 
+async function logPobFailure(action, promise) {
+  const res = await promise;
+  if (res && res.ok === false) {
+    dlog('pob: erro', { acao: action, code: res.code || 'erro', msg: String(res.error || '').slice(0, 300) });
+  }
+  return res;
+}
+
 function registerPobIpc() {
   ipcMain.handle('pob:status', () => shared.pobWorker?.getStatus() ?? { state: 'idle', running: false, pid: null, pobPath: '', buildPath: '', lastError: '' });
-  ipcMain.handle('pob:discover', (_e, savedPath) => shared.pobWorker.discover(String(savedPath || '')));
-  ipcMain.handle('pob:validate', (_e, pobPath) => shared.pobWorker.validate(String(pobPath || '')));
+  ipcMain.handle('pob:discover', (_e, savedPath) => logPobFailure('discover', shared.pobWorker.discover(String(savedPath || ''))));
+  ipcMain.handle('pob:validate', (_e, pobPath) => logPobFailure('validate', shared.pobWorker.validate(String(pobPath || ''))));
   ipcMain.handle('pob:pick-folder', async () => {
     const res = await dialog.showOpenDialog(shared.mainWin, {
       title: tr('Selecione a pasta do Path of Building (PoE2)', 'Select the Path of Building (PoE2) folder'),
@@ -238,11 +246,11 @@ function registerPobIpc() {
     });
     return res.canceled ? null : res.filePaths[0];
   });
-  ipcMain.handle('pob:import-code', (_e, input, profileId) => shared.pobWorker.importCode(String(input || ''), String(profileId || '')));
-  ipcMain.handle('pob:load-build', (_e, opts) => shared.pobWorker.loadBuild(opts && typeof opts === 'object' ? opts : {}));
-  ipcMain.handle('pob:list-presets', () => shared.pobWorker.listPresets());
-  ipcMain.handle('pob:set-preset', (_e, opts) => shared.pobWorker.setPreset(opts && typeof opts === 'object' ? opts : {}));
-  ipcMain.handle('pob:evaluate', (_e, opts) => shared.pobWorker.evaluateItem(opts && typeof opts === 'object' ? opts : {}));
+  ipcMain.handle('pob:import-code', (_e, input, profileId) => logPobFailure('import-code', shared.pobWorker.importCode(String(input || ''), String(profileId || ''))));
+  ipcMain.handle('pob:load-build', (_e, opts) => logPobFailure('load-build', shared.pobWorker.loadBuild(opts && typeof opts === 'object' ? opts : {})));
+  ipcMain.handle('pob:list-presets', () => logPobFailure('list-presets', shared.pobWorker.listPresets()));
+  ipcMain.handle('pob:set-preset', (_e, opts) => logPobFailure('set-preset', shared.pobWorker.setPreset(opts && typeof opts === 'object' ? opts : {})));
+  ipcMain.handle('pob:evaluate', (_e, opts) => logPobFailure('evaluate', shared.pobWorker.evaluateItem(opts && typeof opts === 'object' ? opts : {})));
   // Only the main window deletes builds (overlays only read).
   ipcMain.handle('pob:delete-xml', (e, filePath) =>
     e.sender === shared.mainWin?.webContents ? shared.pobWorker.deleteManagedXml(String(filePath || '')) : false,

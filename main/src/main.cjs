@@ -200,6 +200,10 @@ app.whenReady().then(() => {
     app.on('browser-window-created', (_e, win) => {
       setImmediate(() => {
         if (!win || win.isDestroyed() || win === shared.mainWin) return;
+        // Distinct title so Hyprland window rules (no_initial_focus, no_blur, no_shadow, border_size)
+        // match overlays without affecting the main window ("Guia do Exilado").
+        win.setTitle('Guia do Exilado Overlay');
+        win.on('page-title-updated', (ev) => ev.preventDefault());
         if (win.isAlwaysOnTop()) {
           win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
         }

@@ -116,6 +116,11 @@ function holdVk() {
   return vkOf(parts[parts.length - 1]);
 }
 
+// On Linux/X11, globalShortcut.unregister() queues XUngrabKey on Electron's X11 connection while
+// sendKeyTap() writes to a separate XTest connection: wait briefly so XWayland releases the grab first.
+const UNGRAB_SETTLE_MS = process.platform === 'linux' ? 20 : 0;
+const REGRAB_AFTER_MS = process.platform === 'linux' ? 80 : 60;
+
 function passEscToGame() {
   if (!foregroundInfo().poeFocused) return dlog('esc: não repassado', { motivo: 'jogo sem foco' });
   const key = guideHoldKey();
@@ -127,16 +132,20 @@ function passEscToGame() {
   } catch {
     /* ignore */
   }
-  sendKeyTap(vk);
-  setTimeout(() => {
-    if (shared.hotkeysActive && shared.config?.window?.escMenu !== false && guideHoldKey() === key) {
-      try {
-        globalShortcut.register(key, onEscHotkey);
-      } catch {
-        /* ignore */
+  const fire = () => {
+    if (foregroundInfo().poeFocused) sendKeyTap(vk);
+    setTimeout(() => {
+      if (shared.hotkeysActive && shared.config?.window?.escMenu !== false && guideHoldKey() === key) {
+        try {
+          globalShortcut.register(key, onEscHotkey);
+        } catch {
+          /* ignore */
+        }
       }
-    }
-  }, 60);
+    }, REGRAB_AFTER_MS);
+  };
+  if (UNGRAB_SETTLE_MS > 0) setTimeout(fire, UNGRAB_SETTLE_MS);
+  else fire();
 }
 
 Object.assign(exports, { onEscHotkey, onOpenHotkey });

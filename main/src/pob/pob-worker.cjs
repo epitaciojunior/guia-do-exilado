@@ -77,16 +77,23 @@ class PobWorker {
 
   _spawnHostProcess() {
     const hostScript = path.join(__dirname, 'pob-host-process.cjs');
+    // PoB2's Modules/Main.lua matches English strerror() ("No such file or directory") when loading Settings.xml,
+    // and Lua numeric parsing expects '.' decimals; force POSIX C messages/numeric locale in the isolated host.
+    const env = { ...process.env, LC_MESSAGES: 'C', LC_NUMERIC: 'C' };
+    delete env.LC_ALL;
+    delete env.LANGUAGE;
     if (process.versions && process.versions.electron) {
       const { utilityProcess } = require('electron');
       return utilityProcess.fork(hostScript, [], {
         stdio: 'pipe',
         serviceName: 'PoB2 Lua Host',
+        env,
       });
     }
     return fork(hostScript, [], {
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       windowsHide: true,
+      env,
     });
   }
 

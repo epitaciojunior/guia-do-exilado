@@ -950,13 +950,15 @@ function sendChatPaste(heldAccelerator = '') {
   return true;
 }
 
+const KEY_TAP_HOLD_MS = 20;
+
 function sendKeyTap(vk) {
   if (!canUseXTest()) {
     const name = vkToHyprKeyName(vk);
     return name ? sendHyprShortcut([], name) : false;
   }
   sendXTestKey(vk, 0);
-  sendXTestKey(vk, KEYUP);
+  setTimeout(() => sendXTestKey(vk, KEYUP), KEY_TAP_HOLD_MS);
   return true;
 }
 
