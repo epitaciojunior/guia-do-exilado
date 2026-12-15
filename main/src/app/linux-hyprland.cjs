@@ -847,7 +847,7 @@ function canUseXTest() {
   return !!(x && x.XTestFakeKeyEvent);
 }
 
-function sendAdvancedCopy() {
+function sendItemCopy() {
   if (copyBusy) return false;
   copyBusy = true;
   setTimeout(() => {
@@ -871,7 +871,9 @@ function sendAdvancedCopy() {
   return true;
 }
 
-function copyItemForPrice(accelerator) {
+const MOD_LABEL = { [VK_SHIFT]: 'Shift', [VK_CTRL]: 'Ctrl', [VK_ALT]: 'Alt' };
+
+function copyItemForPrice(accelerator, _keepMods, report) {
   if (!canUseXTest()) {
     return sendHyprShortcut(['CTRL', 'ALT'], 'c');
   }
@@ -882,6 +884,7 @@ function copyItemForPrice(accelerator) {
     if (vk) sendXTestKey(vk, KEYUP);
   }
   if (isKeyDown(VK_SHIFT)) sendXTestKey(VK_SHIFT, KEYUP);
+  const held = [VK_SHIFT, VK_CTRL, VK_ALT].filter((vk) => isKeyDown(vk)).map((vk) => MOD_LABEL[vk]);
   const need = [VK_CTRL, VK_ALT].filter((vk) => !isKeyDown(vk));
   for (const vk of need) sendXTestKey(vk, 0);
   sendXTestKey(0x43, 0);
@@ -891,7 +894,16 @@ function copyItemForPrice(accelerator) {
       for (const vk of [...need].reverse()) sendXTestKey(vk, KEYUP);
     }, COPY_MODS_HOLD_MS);
   }
+  report?.({ held, pressedCtrl: need.includes(VK_CTRL) });
   return true;
+}
+
+function disableWindowTransitions(_handle) {
+  return false;
+}
+
+function clipboardHasFiles() {
+  return false;
 }
 
 let releaseWait = null;
@@ -921,7 +933,7 @@ function copyItemAfterRelease(accelerator, onSent, canSend = () => true) {
     if (canUseXTest()) {
       for (const vk of [...mods].reverse()) if (isKeyDown(vk)) sendXTestKey(vk, KEYUP);
     }
-    if (sendAdvancedCopy()) {
+    if (sendItemCopy()) {
       cancelCopyAfterRelease();
       if (onSent) onSent();
     } else if (now - releasedAt > BUSY_RETRY_MS) {
@@ -1072,8 +1084,10 @@ module.exports = {
   foregroundInfo,
   foregroundGameElevated,
   gameWindowExists,
-  sendAdvancedCopy,
+  sendItemCopy,
   clipboardSequence,
+  clipboardHasFiles,
+  disableWindowTransitions,
   sendChatPaste,
   isKeyDown,
   keyRepeatDelayMs,

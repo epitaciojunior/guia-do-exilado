@@ -42,7 +42,8 @@ await test('win32.cjs delegates to linux-hyprland.cjs on Linux with all 27 publi
     'gameWindowBelow', 'gameClientRect', 'windowZOrder', 'watchForeground', 'setExtraTitle',
     'foregroundHandle', 'restoreForeground', 'focusGameWindow', 'copyItemForPrice', 'copyDeadline',
     'COPY_WAIT_MS', 'modifiersOf', 'foregroundInfo', 'foregroundGameElevated', 'gameWindowExists',
-    'sendAdvancedCopy', 'clipboardSequence', 'sendChatPaste', 'isKeyDown', 'keyRepeatDelayMs',
+    'sendItemCopy', 'clipboardSequence', 'clipboardHasFiles', 'disableWindowTransitions',
+    'sendChatPaste', 'isKeyDown', 'keyRepeatDelayMs',
     'vkOf', 'sendKeyTap', 'sendCtrlTap',
   ];
   for (const k of expected) {
@@ -226,7 +227,7 @@ await test('XTest key sequences and Wayland sendshortcut fallback', async () => 
       sendHyprShortcut: (mods, key) => shortcuts.push([mods, key]),
     });
     await sleep(280); // wait for copyBusy reset
-    linux.sendAdvancedCopy();
+    linux.sendItemCopy();
     assert.deepEqual(shortcuts[0], [['CTRL', 'ALT'], 'c']);
     linux.sendKeyTap(0x1b);
     assert.deepEqual(shortcuts[1], [[], 'Escape']);
